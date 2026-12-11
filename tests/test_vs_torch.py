@@ -4,8 +4,11 @@ import numpy as np
 import pytest
 
 from minigrad import Tensor
+from minigrad.nn import softmax_cross_entropy
 
 torch = pytest.importorskip("torch")
+
+LABELS = np.array([3, 0, 9, 9, 1, 5, 2, 7])
 
 # (name, minigrad function, torch function, input shapes, kind of input values)
 CASES = [
@@ -31,6 +34,13 @@ CASES = [
         lambda x, W1, b1, W2: ((x @ W1 + b1).relu() @ W2).exp().mean(),
         lambda x, W1, b1, W2: ((x @ W1 + b1).relu() @ W2).exp().mean(),
         [(8, 5), (5, 6), (6,), (6, 3)],
+        "any",
+    ),
+    (
+        "softmax cross-entropy",
+        lambda a: softmax_cross_entropy(a, LABELS),
+        lambda a: torch.nn.functional.cross_entropy(a, torch.from_numpy(LABELS)),
+        [(8, 10)],
         "any",
     ),
 ]
