@@ -14,6 +14,7 @@ class SGD:
     """
 
     def __init__(self, parameters, lr=0.1, momentum=0.0):
+        """parameters: Tensors to update; one velocity buffer is kept per parameter."""
         self.parameters = list(parameters)
         if lr <= 0:
             raise ValueError("lr must be positive")
@@ -33,5 +34,6 @@ class SGD:
             p.data -= self.lr * v
 
     def zero_grad(self):
+        """Clear every parameter's gradient before the next backward pass."""
         for p in self.parameters:
             p.zero_grad()

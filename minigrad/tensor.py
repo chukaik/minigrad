@@ -30,6 +30,7 @@ class Tensor:
     __array_ufunc__ = None  # make `ndarray * Tensor` call Tensor.__rmul__ instead of NumPy
 
     def __init__(self, data, requires_grad=False, dtype=np.float32):
+        """Wrap data as an array of dtype; leaves start with no gradient and no parents."""
         self.data = np.asarray(data, dtype=dtype)
         self.grad = None
         self.requires_grad = requires_grad
@@ -40,23 +41,29 @@ class Tensor:
 
     @property
     def shape(self):
+        """Shape of the underlying array."""
         return self.data.shape
 
     @property
     def ndim(self):
+        """Number of dimensions."""
         return self.data.ndim
 
     @property
     def dtype(self):
+        """NumPy dtype of the values."""
         return self.data.dtype
 
     def numpy(self):
+        """The underlying array (not a copy)."""
         return self.data
 
     def item(self):
+        """The value of a one-element tensor as a Python number."""
         return self.data.item()
 
     def __repr__(self):
+        """Values and requires_grad, for debugging."""
         return f"Tensor({self.data}, requires_grad={self.requires_grad})"
 
     # ---- graph building helpers ----
@@ -185,15 +192,19 @@ class Tensor:
 
     # Reversed operators: 2 * t, 1 - t, ... (Python calls these when the left side isn't a Tensor).
     def __radd__(self, other):
+        """other + self."""
         return self._lift(other) + self
 
     def __rsub__(self, other):
+        """other - self."""
         return self._lift(other) - self
 
     def __rmul__(self, other):
+        """other * self."""
         return self._lift(other) * self
 
     def __rtruediv__(self, other):
+        """other / self."""
         return self._lift(other) / self
 
     def __matmul__(self, other):
@@ -256,6 +267,7 @@ class Tensor:
 
     @property
     def T(self):
+        """Transpose with the axes reversed."""
         return self.transpose()
 
     def relu(self):

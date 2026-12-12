@@ -35,10 +35,13 @@ IDX_DTYPES = {0x08: np.uint8, 0x09: np.int8, 0x0B: ">i2", 0x0C: ">i4", 0x0D: ">f
 
 
 class MNISTDownloadError(RuntimeError):
+    """No mirror could supply an MNIST file with the expected MD5 hash."""
+
     pass
 
 
 def _md5(path):
+    """MD5 hex digest of a file, read in 1 MiB chunks."""
     h = hashlib.md5()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -95,6 +98,7 @@ def parse_idx(raw):
 
 
 def _read_idx_gz(path):
+    """Parse a gzipped idx file into a NumPy array."""
     with gzip.open(path, "rb") as f:
         return parse_idx(f.read())
 
@@ -124,10 +128,12 @@ def load_mnist(data_dir=DATA_DIR, download=True):
     paths = {name: _download(name, md5, data_dir) for name, md5 in FILES.items()}
 
     def images(name):
+        """Images as float32 rows of 784 pixels in [0, 1]."""
         x = _read_idx_gz(paths[name])
         return (x.reshape(len(x), -1) / np.float32(255)).astype(np.float32)
 
     def labels(name):
+        """Labels as int64 digits."""
         return _read_idx_gz(paths[name]).astype(np.int64)
 
     arrays = {

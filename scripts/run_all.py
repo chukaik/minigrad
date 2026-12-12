@@ -16,6 +16,7 @@ Steps
    at the default thread count. Per-epoch CSVs go to results/runs/.
 5. Write results/summary.csv and results/summary.md, and draw three figures into
    docs/figures/: loss_curves.png, test_accuracy.png and time_per_epoch.png.
+6. Refresh the README's generated blocks with scripts/make_tables.py (not in --quick mode).
 
 Every training run is a subprocess, so its thread limits (OMP_NUM_THREADS,
 MKL_NUM_THREADS, OPENBLAS_NUM_THREADS, VECLIB_MAXIMUM_THREADS, plus
@@ -71,6 +72,7 @@ def child_env(threads):
 
 
 def command(framework, arch, threads, *extra):
+    """The command line for one training subprocess."""
     cmd = [sys.executable, str(SCRIPTS / FRAMEWORKS[framework][1]), "--hidden", *map(str, ARCHS[arch]),
            "--lr", str(HYPER["lr"]), "--momentum", str(HYPER["momentum"]),
            "--batch-size", str(HYPER["batch_size"]), *extra]
@@ -81,6 +83,8 @@ def command(framework, arch, threads, *extra):
 
 @dataclass
 class Job:
+    """One training subprocess: what to train, with how many threads, and where to save it."""
+
     kind: str  # "timing" or "accuracy"
     framework: str
     arch: str
@@ -90,12 +94,14 @@ class Job:
     out: Path
 
     def describe(self):
+        """A one-line label for progress output."""
         what = f"seed {self.seed}" if self.kind == "accuracy" else "timing"
         threads = "1 thread" if self.threads == "1" else "default threads"
         return f"{FRAMEWORKS[self.framework][0]:8s} {self.arch:15s} {what:7s} {threads:15s} {plural(self.epochs, 'epoch')}"
 
 
 def plan(args):
+    """Every training run, in the order they will run: timing runs first, then accuracy runs."""
     jobs = []
     # Timing first, while the machine is cool, and with the frameworks alternating so
     # neither gets a systematically warmer machine.
@@ -138,15 +144,18 @@ def calibrate():
 
 
 def estimate(job, costs):
+    """Predicted seconds for a job: start-up plus per-epoch training and evaluation."""
     batch, evaluation, startup = costs[job.framework, job.arch, job.threads]
     return startup + job.epochs * (BATCHES_PER_EPOCH * batch + evaluation)
 
 
 def plural(n, word):
+    """'1 epoch', '3 epochs'."""
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
 def fmt_duration(seconds):
+    """Seconds as '7m 51s' or '1h 02m 03s'."""
     seconds = round(seconds)
     h, rest = divmod(seconds, 3600)
     m, s = divmod(rest, 60)
@@ -156,6 +165,7 @@ def fmt_duration(seconds):
 # ---------------------------------------------------------------- environment
 
 def cpu_name():
+    """The processor's marketing name, read from the OS (falls back to platform.processor())."""
     try:
         system = platform.system()
         if system == "Windows":
@@ -177,12 +187,15 @@ def cpu_name():
 
 
 def ram_bytes():
+    """Total physical memory in bytes, or None if the OS will not say."""
     try:
         system = platform.system()
         if system == "Windows":
             import ctypes
 
             class MemoryStatusEx(ctypes.Structure):
+                """The MEMORYSTATUSEX struct that GlobalMemoryStatusEx fills in."""
+
                 _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
                             ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
                             ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
@@ -202,6 +215,7 @@ def ram_bytes():
 
 
 def git(*args):
+    """Output of a git command in the repo, or None if git fails."""
     try:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except Exception:
@@ -255,6 +269,7 @@ def env_info():
 
 
 def record_env(path):
+    """Write env.json (collected in a default-thread child) and return it as a dict."""
     proc = subprocess.run([sys.executable, __file__, "--env-info"], env=child_env("default"),
                           cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 0:
@@ -271,6 +286,7 @@ def record_env(path):
 # ---------------------------------------------------------------- summary
 
 def read_rows(path):
+    """A per-epoch CSV as a list of dicts of floats."""
     with open(path, newline="") as f:
         return [{k: float(v) for k, v in row.items()} for row in csv.DictReader(f)]
 
@@ -301,14 +317,13 @@ def summarise(jobs, warmup):
 
 
 def write_summary(rows, info, args, wall_seconds):
+    """Write summary.csv and summary.md."""
     with open(args.results / "summary.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
 
-    def acc(r):
-        std = r["test_accuracy_std"]
-        return f"{100 * r['test_accuracy_mean']:.2f}" + ("" if math.isnan(std) else f" ± {100 * std:.2f}")
+    from make_tables import results_table, slowdown_table  # the README's tables use the same code
 
     m, s, t = info["machine"], info["software"], info["threads"]
     lines = [
@@ -317,19 +332,12 @@ def write_summary(rows, info, args, wall_seconds):
         "Generated by `scripts/run_all.py`" + (" in **--quick mode: not real results**" if args.quick else "")
         + f" on {info['recorded_utc'][:10]}. Do not edit by hand.",
         "",
-        "| Framework | Network | Test accuracy (%) | Final train loss | s/epoch, 1 thread | s/epoch, default threads |",
-        "|---|---|---|---|---|---|",
+        *results_table(rows),
+        "",
+        "MiniGrad's time per epoch relative to PyTorch's (how many times slower):",
+        "",
+        *slowdown_table(rows),
     ]
-    for r in rows:
-        lines.append(f"| {r['framework']} | {r['architecture']} | {acc(r)} | {r['final_train_loss_mean']:.4f} | "
-                     f"{r['seconds_per_epoch_1_thread']:.2f} | {r['seconds_per_epoch_default_threads']:.2f} |")
-    lines += ["", "MiniGrad's time per epoch relative to PyTorch's (how many times slower):", "",
-              "| Network | 1 thread | default threads |", "|---|---|---|"]
-    for arch in ARCHS:
-        mg, pt = (next(r for r in rows if r["architecture"] == arch and r["framework"] == FRAMEWORKS[fw][0])
-                  for fw in ("minigrad", "pytorch"))
-        lines.append(f"| {arch} | {mg['seconds_per_epoch_1_thread'] / pt['seconds_per_epoch_1_thread']:.1f}x | "
-                     f"{mg['seconds_per_epoch_default_threads'] / pt['seconds_per_epoch_default_threads']:.1f}x |")
     seeds = ", ".join(map(str, args.seeds))
     lines += [
         "",
@@ -365,6 +373,7 @@ TEXT, TEXT_2, GRID = "#191919", "#666666", "#e6e6e6"
 
 
 def figure_style():
+    """Set matplotlib's non-interactive backend and house style; return pyplot."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -380,6 +389,7 @@ def figure_style():
 
 
 def per_epoch(jobs, fw, arch, column):
+    """Epoch numbers and one list of column values per seed."""
     runs = [read_rows(j.out) for j in jobs if j.kind == "accuracy" and j.framework == fw and j.arch == arch]
     epochs = [int(r["epoch"]) for r in runs[0]]
     values = [[r[column] for r in run] for run in runs]
@@ -387,6 +397,7 @@ def per_epoch(jobs, fw, arch, column):
 
 
 def draw_curves(plt, jobs, column, path, ylabel, title, scale=1.0, log=False, target=None):
+    """One panel per network: each seed faintly, the mean of seeds boldly, per framework."""
     fig, axes = plt.subplots(1, len(ARCHS), figsize=(10, 4), sharey=True, constrained_layout=True)
     for ax, arch in zip(axes, ARCHS):
         for fw, (label, _) in FRAMEWORKS.items():
@@ -419,6 +430,7 @@ def draw_curves(plt, jobs, column, path, ylabel, title, scale=1.0, log=False, ta
 
 
 def draw_timing(plt, rows, info, path):
+    """Grouped bars of median seconds per epoch: one panel per thread setting."""
     labels = {"1": "1 thread",
               "default": f"Default threads (PyTorch {info['threads']['torch_default_intra_op']}, NumPy: BLAS default)"}
     keys = {"1": "seconds_per_epoch_1_thread", "default": "seconds_per_epoch_default_threads"}
@@ -443,6 +455,7 @@ def draw_timing(plt, rows, info, path):
 
 
 def draw_figures(jobs, rows, info, figures_dir):
+    """Draw loss_curves.png, test_accuracy.png and time_per_epoch.png."""
     plt = figure_style()
     figures_dir.mkdir(parents=True, exist_ok=True)
     draw_curves(plt, jobs, "train_loss", figures_dir / "loss_curves.png", "Mean training loss per epoch (log scale)",
@@ -455,6 +468,7 @@ def draw_figures(jobs, rows, info, figures_dir):
 # ---------------------------------------------------------------- main
 
 def parse_args(argv=None):
+    """Command-line options; --quick overrides epochs, seeds, warm-up and timed epochs."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--epochs", type=int, default=10, help="epochs per accuracy run (default 10)")
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2], help="seeds for accuracy runs (default 0 1 2)")
@@ -475,6 +489,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    """Calibrate, estimate, run every job, then write the summaries and figures."""
     args = parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # summary.md contains ±; Windows consoles default to cp1252
@@ -522,6 +537,9 @@ def main(argv=None):
     print(f"      per-epoch CSVs in {args.results / 'runs'} and {args.results / 'timing'},")
     print(f"      figures in {args.figures}.\n")
     print((args.results / "summary.md").read_text(encoding="utf-8"))
+    if not args.quick and args.results.resolve() == RESULTS.resolve():
+        from make_tables import main as update_readme
+        update_readme([])  # the README's tables, findings and machine details
 
 
 if __name__ == "__main__":

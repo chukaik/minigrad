@@ -71,6 +71,7 @@ def seeded_rngs(seed):
 
 
 def write_csv(out, rows):
+    """Write the per-epoch rows to out, creating its folder if needed."""
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -119,6 +120,7 @@ def train(args, name, out, n_train, train_batch, evaluate, shuffle_rng, framewor
 
 
 def accuracy(model, x, y, batch_size=1000):
+    """Fraction of x that model classifies as y, evaluated in batches."""
     correct = 0
     for i in range(0, len(x), batch_size):
         logits = model(Tensor(x[i:i + batch_size])).data
@@ -127,6 +129,7 @@ def accuracy(model, x, y, batch_size=1000):
 
 
 def main(argv=None):
+    """Train (or benchmark) one network in MiniGrad and save its per-epoch CSV."""
     args = parse_args(argv)
     (x_train, y_train, x_test, y_test), sizes, name, out = setup(args, "mnist")
 
@@ -135,6 +138,7 @@ def main(argv=None):
     opt = SGD(model.parameters(), lr=args.lr, momentum=args.momentum)
 
     def train_batch(idx):
+        """One SGD step on the examples at idx; returns the batch loss."""
         opt.zero_grad()
         loss = softmax_cross_entropy(model(Tensor(x_train[idx])), y_train[idx])
         loss.backward()
@@ -142,6 +146,7 @@ def main(argv=None):
         return loss.item()
 
     def evaluate():
+        """Accuracy on the test set."""
         return accuracy(model, x_test, y_test)
 
     if args.benchmark_batches:

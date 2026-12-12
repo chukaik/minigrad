@@ -49,6 +49,7 @@ def build_model(sizes, init_rng):
 
 
 def main(argv=None):
+    """Train (or benchmark) one network in PyTorch and save its per-epoch CSV."""
     args = parse_args(argv, description=__doc__, extra=lambda p: p.add_argument(
         "--threads", type=int, default=None,
         help="call torch.set_num_threads(N) before training (default: PyTorch's own choice)"))
@@ -69,6 +70,7 @@ def main(argv=None):
     x_test_t, y_test_t = torch.from_numpy(x_test), torch.from_numpy(y_test)
 
     def train_batch(idx):
+        """One SGD step on the examples at idx; returns the batch loss."""
         idx = torch.from_numpy(idx)
         opt.zero_grad()
         loss = F.cross_entropy(model(x_train_t[idx]), y_train_t[idx])
@@ -77,6 +79,7 @@ def main(argv=None):
         return loss.item()
 
     def evaluate(batch_size=1000):
+        """Accuracy on the test set."""
         correct = 0
         with torch.no_grad():
             for i in range(0, len(x_test_t), batch_size):

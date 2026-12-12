@@ -53,6 +53,7 @@ class Linear:
     """
 
     def __init__(self, in_features, out_features, rng=None, dtype=np.float32):
+        """rng: a NumPy Generator for the initial weights (a fresh one if None)."""
         rng = np.random.default_rng() if rng is None else rng
         std = np.sqrt(2.0 / in_features)
         self.W = Tensor(rng.standard_normal((in_features, out_features)) * std,
@@ -60,9 +61,11 @@ class Linear:
         self.b = Tensor(np.zeros(out_features), requires_grad=True, dtype=dtype)
 
     def __call__(self, x):
+        """Apply the layer to a batch x of shape (batch, in_features)."""
         return x @ self.W + self.b
 
     def parameters(self):
+        """The trainable tensors: [W, b]."""
         return [self.W, self.b]
 
 
@@ -73,12 +76,14 @@ class MLP:
     """
 
     def __init__(self, sizes, rng=None, dtype=np.float32):
+        """sizes: layer widths from input to output; rng draws every layer's weights."""
         if len(sizes) < 2:
             raise ValueError("MLP needs at least an input and an output size")
         rng = np.random.default_rng() if rng is None else rng
         self.layers = [Linear(a, b, rng=rng, dtype=dtype) for a, b in zip(sizes[:-1], sizes[1:])]
 
     def __call__(self, x):
+        """Logits for a batch x (a Tensor or an array)."""
         if not isinstance(x, Tensor):
             x = Tensor(x, dtype=self.layers[0].W.dtype)
         for layer in self.layers[:-1]:
@@ -86,4 +91,5 @@ class MLP:
         return self.layers[-1](x)
 
     def parameters(self):
+        """Every layer's W and b, in order."""
         return [p for layer in self.layers for p in layer.parameters()]
