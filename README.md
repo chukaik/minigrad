@@ -8,7 +8,9 @@ MiniGrad is a small reverse-mode automatic differentiation library in plain NumP
 
 ## Why I built it
 
-I use PyTorch, but I could not have explained what actually happens when I call `loss.backward()`. I built MiniGrad to find out: to write the computation graph, the backward pass and each gradient myself, and then check them against PyTorch. I also wanted to measure, rather than guess, how far plain NumPy is from a real framework, and why.
+I had used machine learning libraries for a while, but mostly as black boxes. I could call `loss.backward()`, yet I could not have explained what it computes or how. I built MiniGrad to answer that for myself: to write the computation graph, the backward pass and every gradient by hand, and then prove each one against finite differences and PyTorch.
+
+I also wanted numbers instead of assumptions. I am interested in running machine learning efficiently on modest hardware, so I measured how far a plain NumPy implementation falls behind PyTorch on my own laptop, and tried to explain where the gap comes from.
 
 ## How it works
 
@@ -200,10 +202,10 @@ The script then rewrites everything under `results/` and `docs/figures/`, and th
 - **CPU only.** Tensors are NumPy arrays, so there is no GPU support.
 - **No convolutions.** Only fully connected layers exist. The backward pass is not itself differentiable, so there are no second derivatives either.
 - **float32 training.** Both frameworks train in float32; float64 is used only for the gradient checks. There is no mixed precision.
-- **Slower than PyTorch.** The arithmetic is the same matrix multiplies, but everything around them costs more:
-  - *Python overhead.* Each operation is a Python call that allocates a new `Tensor` and a closure, and every `backward()` re-sorts the graph. At a batch size of 64 the matrices are small, so this fixed cost per operation is a large share of each step. PyTorch's autograd engine runs in C++.
-  - *No fused kernels.* MiniGrad computes `x @ W + b` and then ReLU as separate passes over memory, each allocating a temporary array, and does the same again in the backward pass. PyTorch combines several of these steps; for example, its linear layer computes the matrix multiply and the bias in a single `addmm` call.
-  - *Threading.* By default, NumPy's OpenBLAS uses every logical CPU, while PyTorch uses one thread per physical core. For matrices this small, starting and synchronising threads appears to cost more than it saves, which would explain why MiniGrad is slower with the default thread count than with 1 thread. I have not profiled this; it is the most likely explanation, not a measured one.
+- **Slower than PyTorch, mostly at the default thread count.** On one thread the gap is small (see Results), because both libraries spend most of each step in the same BLAS matrix multiplies. What remains comes from:
+  - *Python overhead.* Each operation is a Python call that allocates a new `Tensor` and a closure, and every `backward()` re-sorts the graph; PyTorch's autograd engine runs in C++. This cost grows with the number of operations, which is consistent with the larger gap on the deeper network.
+  - *No fused kernels.* MiniGrad computes `x @ W + b` and then ReLU as separate passes over memory, each allocating a temporary array, and does the same in the backward pass. PyTorch combines steps; its linear layer, for example, computes the matrix multiply and the bias in one `addmm` call.
+  - *Threading.* With the default thread count the gap widens, because MiniGrad becomes slower than it is on one thread. NumPy's OpenBLAS starts a thread per logical CPU, while PyTorch uses one per physical core, and for matrices this small, coordinating threads appears to cost more than it saves. I have not profiled this; it is the most likely explanation, not a measured one..
 - **One laptop.** All numbers come from a single machine, and timings are medians of only three epochs from one seed. A different CPU, BLAS library, power setting or room temperature will change them; speeds at the default thread count in particular varied noticeably between runs during development. The ratios to PyTorch are more meaningful than the absolute times.
 
 ## References
